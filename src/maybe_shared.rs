@@ -28,7 +28,9 @@ where
     B::Data: Clone,
     B::Error: Clone,
 {
+    /// A body that is not shared; it is polled directly.
     Original(B),
+    /// A [`SharedBody`] whose frames are shared with its clones.
     Shared(SharedBody<B>),
 }
 

@@ -126,6 +126,7 @@ pub use ext::SharedBodyExt;
 
 #[cfg_attr(docsrs, doc(cfg(feature = "stats")))]
 #[cfg(feature = "stats")]
+/// Runtime metrics for a [`SharedBody`], available with the `stats` feature.
 pub mod stats;
 
 #[cfg(doc)]
