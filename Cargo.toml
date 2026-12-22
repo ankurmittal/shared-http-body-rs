@@ -1,6 +1,6 @@
 [package]
 name = "shared_http_body"
-version = "0.1.10"
+version = "0.1.11"
 edition = "2024"
 authors = ["Ankur Mittal"]
 license = "Apache-2.0"
@@ -20,6 +20,9 @@ default = []
 [package.metadata.docs.rs]
 features = ["stats"]
 rustdoc-args = ["--cfg", "docsrs"]
+
+[lints.rust]
+missing_docs = "warn"
 
 [dependencies]
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
