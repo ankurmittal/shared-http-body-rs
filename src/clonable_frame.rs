@@ -15,10 +15,7 @@ pub(crate) struct ClonableFrame<D> {
     frame: Frame<D>,
 }
 
-impl<D: Clone> Clone for ClonableFrame<D>
-where
-    D: Clone,
-{
+impl<D: Clone> Clone for ClonableFrame<D> {
     fn clone(&self) -> Self {
         ClonableFrame {
             frame: match self.frame.data_ref() {
@@ -29,20 +26,14 @@ where
     }
 }
 
-impl<D> ClonableFrame<D>
-where
-    D: Clone,
-{
+impl<D> ClonableFrame<D> {
     /// Wraps a frame to make it cloneable.
     pub(crate) fn new(frame: Frame<D>) -> Self {
         ClonableFrame { frame }
     }
 }
 
-impl<D> From<ClonableFrame<D>> for Frame<D>
-where
-    D: Clone,
-{
+impl<D> From<ClonableFrame<D>> for Frame<D> {
     /// Unwraps the cloneable frame back into the original frame.
     fn from(clonable: ClonableFrame<D>) -> Self {
         clonable.frame
