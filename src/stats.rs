@@ -30,10 +30,12 @@ impl Stats {
         self.active_clones.fetch_sub(1, Ordering::Relaxed);
     }
 
-    /// Returns the number of active clones for the associated `SharedBody`.
+    /// Returns the number of active (unexhausted, live) clones for the associated `SharedBody`.
     ///
-    /// The count includes the instance this `Stats` handle was obtained from,
-    /// so a value of `1` indicates there are no additional clones.
+    /// The count starts at `1` for the initial `SharedBody`, increments on each clone of an
+    /// unexhausted handle, and decrements when a handle is either exhausted or dropped (reaching
+    /// `0` once all handles have been exhausted or dropped, even if exhausted handles are still
+    /// held).
     pub fn active_clones(&self) -> u64 {
         self.active_clones.load(Ordering::Relaxed)
     }

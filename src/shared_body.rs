@@ -161,10 +161,12 @@ where
         }
     }
 
-    /// Returns the number of active clones of this body, including the current instance.
+    /// Returns a [`Stats`](crate::stats::Stats) handle for tracking active (unexhausted, live)
+    /// clones of this body.
     ///
-    /// This method allows you to track how many shared consumers exist for the body.
-    /// The count includes the current instance, so a value of 1 means there are no clones.
+    /// The count starts at `1` for the initial `SharedBody`, increments when an unexhausted handle
+    /// is cloned, and decrements when a handle is either exhausted or dropped (reaching `0` once
+    /// all handles are exhausted or dropped, even before exhausted handles are dropped).
     ///
     /// # Examples
     ///
@@ -369,21 +371,38 @@ mod tests {
 
     #[tokio::test]
     async fn test_with_different_data_types() {
-        let chunks = vec!["alpha", "beta", "gamma"];
-        let body = create_test_body(chunks);
-        let shared_body = SharedBody::new(body);
-
-        let clone1 = shared_body.clone();
-        let clone2 = shared_body.clone();
-
-        let (result1, result2) = tokio::join!(
-            clone1.collect().map(|r| r.unwrap().to_bytes()),
-            clone2.collect().map(|r| r.unwrap().to_bytes())
+        // Test with std::io::Cursor<Vec<u8>>
+        let cursor_stream = stream::iter(vec![
+            Ok::<_, std::convert::Infallible>(Frame::data(std::io::Cursor::new(b"alpha".to_vec()))),
+            Ok(Frame::data(std::io::Cursor::new(b"beta".to_vec()))),
+            Ok(Frame::data(std::io::Cursor::new(b"gamma".to_vec()))),
+        ]);
+        let shared_cursor = SharedBody::new(StreamBody::new(cursor_stream));
+        let (r1, r2) = tokio::join!(
+            shared_cursor
+                .clone()
+                .collect()
+                .map(|r| r.unwrap().to_bytes()),
+            shared_cursor.collect().map(|r| r.unwrap().to_bytes())
         );
+        assert_eq!(r1, Bytes::from("alphabetagamma"));
+        assert_eq!(r2, Bytes::from("alphabetagamma"));
 
-        let expected = Bytes::from("alphabetagamma");
-        assert_eq!(result1, expected);
-        assert_eq!(result2, expected);
+        // Test with &'static [u8]
+        let slice_stream = stream::iter(vec![
+            Ok::<_, std::convert::Infallible>(Frame::data(&b"hello"[..])),
+            Ok(Frame::data(&b"world"[..])),
+        ]);
+        let shared_slice = SharedBody::new(StreamBody::new(slice_stream));
+        let (s1, s2) = tokio::join!(
+            shared_slice
+                .clone()
+                .collect()
+                .map(|r| r.unwrap().to_bytes()),
+            shared_slice.collect().map(|r| r.unwrap().to_bytes())
+        );
+        assert_eq!(s1, Bytes::from("helloworld"));
+        assert_eq!(s2, Bytes::from("helloworld"));
     }
 
     #[tokio::test]
@@ -499,16 +518,144 @@ mod tests {
 
     #[tokio::test]
     async fn test_size_hint_updates() {
-        let chunks = vec!["a", "b", "c"];
-        let body = create_test_body(chunks);
-        let shared_body = SharedBody::new(body);
+        struct SizedChunksBody {
+            chunks: std::collections::VecDeque<Bytes>,
+            remaining: u64,
+        }
 
-        // Size hint should be available (though exact values depend on StreamBody implementation)
-        let _hint = shared_body.size_hint();
+        impl SizedChunksBody {
+            fn new(chunks: Vec<&'static str>) -> Self {
+                let remaining = chunks.iter().map(|c| c.len() as u64).sum();
+                let chunks = chunks.into_iter().map(Bytes::from).collect();
+                Self { chunks, remaining }
+            }
+        }
 
-        // Just verify we can call it without panicking
-        let clone = shared_body.clone();
-        let _clone_hint = clone.size_hint();
+        impl http_body::Body for SizedChunksBody {
+            type Data = Bytes;
+            type Error = std::convert::Infallible;
+
+            fn poll_frame(
+                mut self: Pin<&mut Self>,
+                _cx: &mut Context<'_>,
+            ) -> Poll<Option<Result<Frame<Self::Data>, Self::Error>>> {
+                match self.chunks.pop_front() {
+                    Some(chunk) => {
+                        self.remaining -= chunk.len() as u64;
+                        Poll::Ready(Some(Ok(Frame::data(chunk))))
+                    }
+                    None => Poll::Ready(None),
+                }
+            }
+
+            fn is_end_stream(&self) -> bool {
+                self.chunks.is_empty()
+            }
+
+            fn size_hint(&self) -> SizeHint {
+                SizeHint::with_exact(self.remaining)
+            }
+        }
+
+        let mut shared_body = SharedBody::new(SizedChunksBody::new(vec!["a", "bb", "ccc"]));
+        let mut clone = shared_body.clone();
+
+        assert_eq!(shared_body.size_hint().exact(), Some(6));
+        assert_eq!(clone.size_hint().exact(), Some(6));
+
+        // Consume first frame ("a") from original
+        let _ = std::pin::Pin::new(&mut shared_body).frame().await;
+        assert_eq!(shared_body.size_hint().exact(), Some(5));
+        assert_eq!(clone.size_hint().exact(), Some(6));
+
+        // Consume second frame ("bb") from original
+        let _ = std::pin::Pin::new(&mut shared_body).frame().await;
+        assert_eq!(shared_body.size_hint().exact(), Some(3));
+        assert_eq!(clone.size_hint().exact(), Some(6));
+
+        // Consume third frame ("ccc") from original
+        let _ = std::pin::Pin::new(&mut shared_body).frame().await;
+        assert_eq!(shared_body.size_hint().exact(), Some(0));
+        assert!(shared_body.is_end_stream());
+
+        // Clone independently progresses through the same size hints
+        let _ = std::pin::Pin::new(&mut clone).frame().await;
+        assert_eq!(clone.size_hint().exact(), Some(5));
+        let collected = clone.collect().await.unwrap().to_bytes();
+        assert_eq!(collected, Bytes::from("bbccc"));
+    }
+
+    #[tokio::test]
+    async fn test_trailer_frames_shared_across_clones() {
+        let mut trailers = http::HeaderMap::new();
+        trailers.insert("x-checksum", "abc123".parse().unwrap());
+        trailers.insert("x-status", "ok".parse().unwrap());
+
+        let frames = vec![
+            Ok::<_, std::convert::Infallible>(Frame::data(Bytes::from("hello "))),
+            Ok(Frame::data(Bytes::from("world"))),
+            Ok(Frame::trailers(trailers.clone())),
+        ];
+        let shared_body = SharedBody::new(StreamBody::new(stream::iter(frames)));
+
+        let clone1 = shared_body.clone();
+        let clone2 = shared_body.clone();
+
+        let (collected1, collected2) = tokio::join!(clone1.collect(), clone2.collect());
+        let collected1 = collected1.unwrap();
+        let collected2 = collected2.unwrap();
+
+        assert_eq!(collected1.trailers(), Some(&trailers));
+        assert_eq!(collected2.trailers(), Some(&trailers));
+        assert_eq!(collected1.to_bytes(), Bytes::from("hello world"));
+        assert_eq!(collected2.to_bytes(), Bytes::from("hello world"));
+    }
+
+    #[tokio::test]
+    async fn test_error_frames_shared_across_clones() {
+        #[derive(Clone, Debug, PartialEq, Eq)]
+        struct TestError(&'static str);
+
+        let frames: Vec<Result<Frame<Bytes>, TestError>> = vec![
+            Ok(Frame::data(Bytes::from("partial"))),
+            Err(TestError("stream failed")),
+        ];
+        let shared_body = SharedBody::new(StreamBody::new(stream::iter(frames)));
+
+        let mut clone1 = shared_body.clone();
+        let mut clone2 = shared_body.clone();
+
+        // Both clones receive the initial data frame
+        let frame1 = std::pin::Pin::new(&mut clone1)
+            .frame()
+            .await
+            .unwrap()
+            .unwrap();
+        let frame2 = std::pin::Pin::new(&mut clone2)
+            .frame()
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(frame1.data_ref(), Some(&Bytes::from("partial")));
+        assert_eq!(frame2.data_ref(), Some(&Bytes::from("partial")));
+
+        // Both clones receive the cloned error frame
+        let err1 = std::pin::Pin::new(&mut clone1)
+            .frame()
+            .await
+            .unwrap()
+            .unwrap_err();
+        let err2 = std::pin::Pin::new(&mut clone2)
+            .frame()
+            .await
+            .unwrap()
+            .unwrap_err();
+        assert_eq!(err1, TestError("stream failed"));
+        assert_eq!(err2, TestError("stream failed"));
+
+        // Stream ends cleanly after the error frame
+        assert!(std::pin::Pin::new(&mut clone1).frame().await.is_none());
+        assert!(std::pin::Pin::new(&mut clone2).frame().await.is_none());
     }
 
     #[tokio::test]
