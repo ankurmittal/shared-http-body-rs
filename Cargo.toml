@@ -10,7 +10,7 @@ repository = "https://github.com/ankurmittal/shared-http-body-rs"
 documentation = "https://docs.rs/shared_http_body"
 keywords = ["http", "body", "async", "clone", "shared"]
 categories = ["asynchronous", "web-programming"]
-exclude = ["/.github/", "codecov.yml"]
+exclude = ["/.github/", "codecov.yml", ".gitignore"]
 
 [features]
 # Optional runtime stats (active clone counts). Disabled by default.
