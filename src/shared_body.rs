@@ -161,12 +161,10 @@ where
         }
     }
 
-    /// Returns a [`Stats`](crate::stats::Stats) handle for tracking active (unexhausted, live)
-    /// clones of this body.
+    /// Returns a [`Stats`](crate::stats::Stats) handle for inspecting runtime metrics of this body.
     ///
-    /// The count starts at `1` for the initial `SharedBody`, increments when an unexhausted handle
-    /// is cloned, and decrements when a handle is either exhausted or dropped (reaching `0` once
-    /// all handles are exhausted or dropped, even before exhausted handles are dropped).
+    /// See [`Stats::active_clones`](crate::stats::Stats::active_clones) for details on how active
+    /// clones are counted.
     ///
     /// # Examples
     ///
