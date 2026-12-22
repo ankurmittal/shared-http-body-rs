@@ -39,6 +39,17 @@ jobs:
     - name: Run Clippy all features
       run: cargo clippy --all-targets --all-features -- -D warnings
 
+  msrv:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v7
+    - name: Install Rust 1.85
+      uses: dtolnay/rust-toolchain@1.85
+    - name: Check the library on the declared MSRV
+      run: |
+        cargo check --lib --verbose
+        cargo check --lib --all-features --verbose
+
   coverage:
     if: inputs.skip_coverage != true
     runs-on: ubuntu-latest

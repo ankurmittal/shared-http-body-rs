@@ -288,12 +288,14 @@ mod tests {
     use http_body::Frame;
     use http_body_util::{BodyExt, StreamBody};
 
-    type TestBody = SharedBody<
-        StreamBody<
-            stream::Iter<std::vec::IntoIter<Result<Frame<Bytes>, std::convert::Infallible>>>,
-        >,
-    >;
-    static_assertions::assert_impl_all!(TestBody: Send, Sync);
+    static_assertions::assert_impl_all!(
+        SharedBody<
+            StreamBody<
+                stream::Iter<std::vec::IntoIter<Result<Frame<Bytes>, std::convert::Infallible>>>,
+            >,
+        >: Send,
+        Sync
+    );
 
     // Helper function to create a test body from a vector of byte chunks
     fn create_test_body(
