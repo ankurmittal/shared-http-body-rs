@@ -229,6 +229,7 @@ where
             None => {
                 self.future.take();
                 self.is_end_stream = true;
+                self.size_hint = SizeHint::with_exact(0);
                 #[cfg(feature = "stats")]
                 {
                     self.stats.decrement();
@@ -508,6 +509,23 @@ mod tests {
         // Just verify we can call it without panicking
         let clone = shared_body.clone();
         let _clone_hint = clone.size_hint();
+    }
+
+    #[tokio::test]
+    async fn test_size_hint_becomes_exact_zero_after_exhaustion() {
+        let mut shared_body = SharedBody::new(create_test_body(vec!["hello", "world"]));
+        let clone = shared_body.clone();
+
+        // StreamBody does not provide an exact size hint initially
+        assert_eq!(shared_body.size_hint().exact(), None);
+        assert_eq!(clone.size_hint().exact(), None);
+
+        // Exhaust the original handle
+        while std::pin::Pin::new(&mut shared_body).frame().await.is_some() {}
+
+        // Exhausted handle reports exact size 0, while unexhausted clone keeps its hint
+        assert_eq!(shared_body.size_hint().exact(), Some(0));
+        assert_eq!(clone.size_hint().exact(), None);
     }
 
     #[tokio::test]
