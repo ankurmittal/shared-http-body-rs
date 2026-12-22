@@ -67,10 +67,14 @@ Common scenarios where cloning HTTP bodies is useful:
 
 ## Requirements
 
-- The underlying body must implement `Unpin`
+- The underlying body must implement `Unpin` (for `!Unpin` bodies, wrap with `Box::pin(body)` first)
 - Body data type (`Body::Data`) must implement `Clone`
 - Body error type (`Body::Error`) must implement `Clone`
 - For thread safety, the body and its data/error types must be `Send` + `Sync`
+
+## Memory Usage
+
+Frames stay in memory until every clone has advanced past them or been dropped. Because consumers progress independently without backpressure between them, a slow consumer (such as a dark-forwarding target) or a clone held for retries will buffer unread frames until it catches up or is dropped. Drop unused clones promptly once they are no longer needed.
 
 ## How It Works
 

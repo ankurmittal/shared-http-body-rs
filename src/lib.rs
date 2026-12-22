@@ -36,7 +36,8 @@
 //! # Requirements
 //!
 //! The underlying [`http_body::Body`] type must be [`Unpin`], and both the body's data (`Body::Data`)
-//! and error types (`Body::Error`) must implement [`Clone`].
+//! and error types (`Body::Error`) must implement [`Clone`]. If your body is `!Unpin`, you can wrap
+//! it with [`Box::pin`] first (`Box::pin(body)` implements `Body + Unpin`).
 //!
 //! # Behavior
 //!
@@ -47,6 +48,14 @@
 //! - Clones created from the same body at the same time will see the same frames
 //! - Clones created after consumption will only see frames remaining from that body's position
 //! - Each clone can be consumed independently and can itself be cloned from its current position
+//!
+//! # Memory Usage
+//!
+//! Frames are retained in memory until every [`SharedBody`] clone has advanced past them or been
+//! dropped. There is no built-in backpressure between clones: if one consumer reads a large body
+//! to completion while another consumer is slow or idle (for example, a shadow request or a clone
+//! kept for retries), all unread frames remain buffered in memory. Drop clones as soon as they
+//! are no longer needed (for example, once a request succeeds without needing a retry).
 //!
 //! # Thread Safety
 //!
