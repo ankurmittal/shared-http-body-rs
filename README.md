@@ -18,7 +18,7 @@ use shared_http_body::SharedBodyExt;
 use http_body_util::{BodyExt, StreamBody};
 use http_body::Frame;
 use bytes::Bytes;
-use futures_util::stream;
+use futures_util::{FutureExt, stream};
 
 #[tokio::main]
 async fn main() {
