@@ -19,10 +19,10 @@ default = []
 
 [package.metadata.docs.rs]
 features = ["stats"]
-exclude = ["target/", ".git/", ".gitignore"]
+rustdoc-args = ["--cfg", "docsrs"]
 
 [dependencies]
-futures-util = "0.3"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 http-body = "1.1"
 
 [dev-dependencies]
